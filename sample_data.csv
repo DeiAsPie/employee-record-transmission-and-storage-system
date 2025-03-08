@@ -1,0 +1,6 @@
+employee_id,name,email,department,designation,salary,date_of_joining
+EMP001,John Doe,john.doe@example.com,Engineering,Senior Developer,85000.00,2020-01-15
+EMP002,Jane Smith,jane.smith@example.com,Marketing,Marketing Manager,75000.00,2019-03-22
+EMP003,Robert Johnson,robert.johnson@example.com,Finance,Accountant,65000.00,2021-05-10
+EMP004,Sarah Williams,sarah.williams@example.com,Human Resources,HR Specialist,60000.00,2022-02-01
+EMP005,Michael Brown,michael.brown@example.com,Engineering,Developer,70000.00,2020-08-15

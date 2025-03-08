@@ -10,6 +10,7 @@ from typing import List, Dict, Any
 import time
 import random
 from concurrent.futures import ThreadPoolExecutor
+import os
 
 # Add parent directory to path to import our modules
 sys.path.append(str(Path(__file__).parent.parent))
@@ -23,6 +24,11 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+# Get configuration from environment variables
+SERVER_HOST = os.environ.get('SERVER_HOST', 'localhost')
+SERVER_PORT = os.environ.get('SERVER_PORT', '8000')
+CSV_FILE_PATH = os.environ.get('CSV_FILE_PATH', 'sample_data.csv')
 
 class EmployeeClient:
     def __init__(self, server_url: str, csv_file_path: str, batch_size: int = 50):
@@ -134,11 +140,14 @@ class EmployeeClient:
             raise
 
 async def main():
-    # Configuration
-    server_url = "http://localhost:8000/api/employees"
-    csv_file_path = Path(__file__).parent.parent / "sample_data.csv"
+    # Configuration from environment variables
+    server_url = f"http://{SERVER_HOST}:{SERVER_PORT}/api/employees"
+    csv_file_path = CSV_FILE_PATH
     
-    client = EmployeeClient(server_url, str(csv_file_path))
+    logger.info(f"Starting client with server URL: {server_url}")
+    logger.info(f"Using CSV file: {csv_file_path}")
+    
+    client = EmployeeClient(server_url, csv_file_path)
     await client.run()
 
 if __name__ == "__main__":

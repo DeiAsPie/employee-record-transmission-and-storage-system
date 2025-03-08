@@ -12,6 +12,7 @@ import time
 import aiomysql
 import contextlib
 from contextlib import asynccontextmanager
+import os
 
 # Add parent directory to path to import our modules
 sys.path.append(str(Path(__file__).parent.parent))
@@ -25,6 +26,13 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+# Get database config from environment variables
+DB_HOST = os.environ.get('DB_HOST', 'localhost')
+DB_PORT = int(os.environ.get('DB_PORT', 3306))
+DB_USER = os.environ.get('DB_USER', 'root')
+DB_PASSWORD = os.environ.get('DB_PASSWORD', 'password')
+DB_NAME = os.environ.get('DB_NAME', 'employee_db')
 
 # Pydantic model for request validation
 class EmployeeCreate(BaseModel):
@@ -51,16 +59,16 @@ async def initialize_db():
     global pool
     try:
         pool = await aiomysql.create_pool(
-            host='localhost',
-            port=3306,
-            user='root',
-            password='password',
-            db='employee_db',
+            host=DB_HOST,
+            port=DB_PORT,
+            user=DB_USER,
+            password=DB_PASSWORD,
+            db=DB_NAME,
             autocommit=False,
             minsize=5,
             maxsize=20
         )
-        logger.info("Database connection pool initialized")
+        logger.info(f"Database connection pool initialized - Connected to {DB_HOST}:{DB_PORT}")
         
         # Create tables if they don't exist
         await create_tables()
@@ -258,4 +266,4 @@ async def health_check():
     return {"status": "healthy"}
 
 if __name__ == "__main__":
-    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("server:app", host="0.0.0.0", port=8000)

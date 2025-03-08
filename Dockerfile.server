@@ -1,0 +1,27 @@
+FROM python:3.9-slim
+
+WORKDIR /app
+
+# Install dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY . .
+
+# Create a script to wait for MySQL and then start the server
+RUN echo '#!/bin/bash \n\
+echo "Waiting for MySQL to be ready..." \n\
+while ! nc -z $DB_HOST $DB_PORT; do \n\
+  sleep 1 \n\
+done \n\
+echo "MySQL is ready! Starting server..." \n\
+python server/server.py \n\
+' > /app/start_server.sh && chmod +x /app/start_server.sh
+
+# Install netcat for checking port availability
+RUN apt-get update && apt-get install -y netcat-openbsd && rm -rf /var/lib/apt/lists/*
+
+EXPOSE 8000
+
+CMD ["/app/start_server.sh"]

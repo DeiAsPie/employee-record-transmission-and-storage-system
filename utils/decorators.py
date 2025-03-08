@@ -2,6 +2,7 @@ import functools
 import time
 import logging
 import traceback
+import asyncio  # Add missing import
 from typing import Callable, Any
 
 # Configure logging
