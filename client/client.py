@@ -1,154 +1,164 @@
-import asyncio
-import csv
-import logging
-import sys
-from datetime import datetime
-from pathlib import Path
-import aiohttp
-import json
-from typing import List, Dict, Any
-import time
-import random
-from concurrent.futures import ThreadPoolExecutor
 import os
-
-# Add parent directory to path to import our modules
-sys.path.append(str(Path(__file__).parent.parent))
-
-from models.employee import Employee
-from utils.decorators import log_execution_time, error_handler
+import time
+import logging
+import asyncio
+import functools
+import json
+import pandas as pd
+import aiohttp
+from dataclasses import dataclass
+from datetime import datetime
 
 # Configure logging
-logging.basicConfig(
-    level=logging.INFO, 
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO,
+                    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("client")
 
-# Get configuration from environment variables
-SERVER_HOST = os.environ.get('SERVER_HOST', 'localhost')
-SERVER_PORT = os.environ.get('SERVER_PORT', '8000')
-CSV_FILE_PATH = os.environ.get('CSV_FILE_PATH', 'sample_data.csv')
+# Configuration
+SERVER_URL = os.getenv('SERVER_URL', 'http://server:8000')
+CSV_FILE = os.getenv('CSV_FILE', '/app/data/sample_data.csv')
+BATCH_SIZE = 10  # Number of concurrent requests
+MAX_RETRIES = 3  # Max retries for failed requests
 
-class EmployeeClient:
-    def __init__(self, server_url: str, csv_file_path: str, batch_size: int = 50):
-        """
-        Initialize the client with server URL and CSV file path
-        
-        Args:
-            server_url: URL of the server API endpoint
-            csv_file_path: Path to the CSV file containing employee records
-            batch_size: Number of records to send in a batch
-        """
-        self.server_url = server_url
-        self.csv_file_path = csv_file_path
-        self.batch_size = batch_size
-    
-    async def read_csv_file(self) -> List[Dict[str, Any]]:
-        """Read employee records from CSV file."""
-        records = []
-        
-        with open(self.csv_file_path, 'r', newline='') as csvfile:
-            reader = csv.DictReader(csvfile)
-            for row in reader:
-                # Convert salary to float if it exists
-                if 'salary' in row:
-                    try:
-                        row['salary'] = float(row['salary'])
-                    except ValueError:
-                        logger.error(f"Invalid salary value: {row['salary']}")
-                        continue
-                
-                # Parse date_of_joining if exists
-                if 'date_of_joining' in row:
-                    try:
-                        # Try different date formats
-                        formats = ['%Y-%m-%d', '%d/%m/%Y', '%m/%d/%Y']
-                        for fmt in formats:
-                            try:
-                                row['date_of_joining'] = datetime.strptime(row['date_of_joining'], fmt)
-                                break
-                            except ValueError:
-                                continue
-                        else:
-                            # If none of the formats work
-                            raise ValueError(f"Unrecognized date format: {row['date_of_joining']}")
-                    except Exception as e:
-                        logger.error(f"Date parsing error: {str(e)}")
-                        continue
-                
-                records.append(row)
-        
-        logger.info(f"Read {len(records)} records from CSV")
-        return records
-    
-    @log_execution_time
-    @error_handler
-    async def send_record(self, session: aiohttp.ClientSession, record: Dict[str, Any]) -> None:
-        """Send a single employee record to the server."""
-        try:
-            # Create Employee object to validate data
-            employee = Employee(**record)
-            async with session.post(
-                self.server_url,
-                json=employee.to_dict(),
-                headers={'Content-Type': 'application/json'}
-            ) as response:
-                if response.status != 201:
-                    response_text = await response.text()
-                    logger.error(f"Failed to send record {record.get('employee_id')}: {response.status} - {response_text}")
-                else:
-                    logger.debug(f"Successfully sent record {record.get('employee_id')}")
-        except Exception as e:
-            logger.error(f"Error processing record {record.get('employee_id', 'unknown')}: {str(e)}")
-            raise
-    
-    async def send_records_batch(self, session: aiohttp.ClientSession, batch: List[Dict[str, Any]]) -> None:
-        """Send a batch of records concurrently."""
-        tasks = []
-        for record in batch:
-            # Add a small random delay to avoid overwhelming the server
-            await asyncio.sleep(random.uniform(0.01, 0.1))
-            task = asyncio.create_task(self.send_record(session, record))
-            tasks.append(task)
-        
-        await asyncio.gather(*tasks, return_exceptions=True)
-    
-    @log_execution_time
-    async def run(self) -> None:
-        """Main client function to read CSV and send records to server."""
-        try:
-            # Read all records from CSV
-            records = await self.read_csv_file()
-            
-            # Create batches of records
-            batches = [records[i:i+self.batch_size] for i in range(0, len(records), self.batch_size)]
-            
-            async with aiohttp.ClientSession() as session:
-                start_time = time.time()
-                
-                # Process batches sequentially to avoid overwhelming the server
-                for i, batch in enumerate(batches):
-                    logger.info(f"Processing batch {i+1}/{len(batches)} ({len(batch)} records)")
-                    await self.send_records_batch(session, batch)
-                
-                end_time = time.time()
-                logger.info(f"All records processed in {end_time - start_time:.2f} seconds")
-        
-        except Exception as e:
-            logger.error(f"Client execution failed: {str(e)}")
-            raise
+# Employee data class
+@dataclass
+class Employee:
+    employee_id: str
+    name: str
+    email: str
+    department: str
+    designation: str
+    salary: float
+    date_of_joining: str
 
+# Decorator for logging execution time
+def log_execution_time(func):
+    @functools.wraps(func)
+    async def wrapper(*args, **kwargs):
+        start_time = time.time()
+        result = await func(*args, **kwargs)
+        end_time = time.time()
+        logger.info(f"{func.__name__} executed in {end_time - start_time:.4f} seconds")
+        return result
+    return wrapper
+
+# Read CSV file
+def read_csv(file_path):
+    logger.info(f"Reading CSV file: {file_path}")
+    try:
+        df = pd.read_csv(file_path)
+        employees = []
+        for _, row in df.iterrows():
+            employee = Employee(
+                employee_id=row['employee_id'],
+                name=row['name'],
+                email=row['email'],
+                department=row['department'],
+                designation=row['designation'],
+                salary=float(row['salary']),
+                date_of_joining=row['date_of_joining']
+            )
+            employees.append(employee)
+        logger.info(f"Successfully read {len(employees)} employee records")
+        return employees
+    except Exception as e:
+        logger.error(f"Error reading CSV: {str(e)}")
+        raise
+
+# Retry decorator
+def retry_on_failure(max_retries=MAX_RETRIES, delay=1):
+    def decorator(func):
+        @functools.wraps(func)
+        async def wrapper(*args, **kwargs):
+            for attempt in range(max_retries):
+                try:
+                    return await func(*args, **kwargs)
+                except Exception as e:
+                    if attempt < max_retries - 1:
+                        logger.warning(f"Attempt {attempt + 1} failed, retrying in {delay}s: {str(e)}")
+                        await asyncio.sleep(delay)
+                    else:
+                        logger.error(f"All {max_retries} attempts failed: {str(e)}")
+                        raise
+        return wrapper
+    return decorator
+
+# Send employee records to server
+@retry_on_failure()
+async def send_employee(session, employee):
+    async with session.post(
+        f"{SERVER_URL}/employee",
+        json={
+            "employee_id": employee.employee_id,
+            "name": employee.name,
+            "email": employee.email,
+            "department": employee.department,
+            "designation": employee.designation,
+            "salary": employee.salary,
+            "date_of_joining": employee.date_of_joining
+        }
+    ) as response:
+        if response.status != 200:
+            error_text = await response.text()
+            logger.error(f"Error sending employee {employee.employee_id}: {response.status}, {error_text}")
+            raise Exception(f"Error sending employee: {response.status}, {error_text}")
+        result = await response.json()
+        logger.debug(f"Employee {employee.employee_id} sent successfully")
+        return result
+
+# Process batch
+async def trigger_batch_processing(session):
+    async with session.post(f"{SERVER_URL}/process-batch") as response:
+        if response.status != 200:
+            error_text = await response.text()
+            logger.error(f"Error triggering batch processing: {response.status}, {error_text}")
+        else:
+            result = await response.json()
+            logger.info("Batch processing triggered")
+
+# Main function
+@log_execution_time
 async def main():
-    # Configuration from environment variables
-    server_url = f"http://{SERVER_HOST}:{SERVER_PORT}/api/employees"
-    csv_file_path = CSV_FILE_PATH
+    # Wait for server to be ready
+    logger.info("Waiting for server to be ready...")
+    await asyncio.sleep(10)
     
-    logger.info(f"Starting client with server URL: {server_url}")
-    logger.info(f"Using CSV file: {csv_file_path}")
+    # Read employees from CSV
+    employees = read_csv(CSV_FILE)
     
-    client = EmployeeClient(server_url, csv_file_path)
-    await client.run()
+    # Create session
+    async with aiohttp.ClientSession() as session:
+        # Check server health
+        try:
+            async with session.get(f"{SERVER_URL}/health") as response:
+                if response.status != 200:
+                    logger.error("Server is not healthy, exiting")
+                    return
+                logger.info("Server is healthy, proceeding with data transmission")
+        except Exception as e:
+            logger.error(f"Error connecting to server: {str(e)}")
+            return
+        
+        # Process employees in batches for concurrent processing
+        total_employees = len(employees)
+        logger.info(f"Starting to process {total_employees} employees")
+        
+        for i in range(0, total_employees, BATCH_SIZE):
+            batch = employees[i:i+BATCH_SIZE]
+            tasks = [send_employee(session, employee) for employee in batch]
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            
+            # Log any exceptions
+            for j, result in enumerate(results):
+                if isinstance(result, Exception):
+                    logger.error(f"Failed to process employee {batch[j].employee_id}: {str(result)}")
+            
+            logger.info(f"Processed batch {i//BATCH_SIZE + 1}/{(total_employees + BATCH_SIZE - 1)//BATCH_SIZE}")
+        
+        # Ensure final batch is processed
+        await trigger_batch_processing(session)
+        
+        logger.info("All employees processed successfully")
 
 if __name__ == "__main__":
     asyncio.run(main())

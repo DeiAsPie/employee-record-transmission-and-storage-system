@@ -1,61 +1,54 @@
-version: '3.8'
-
 services:
   db:
     image: mysql:8.0
-    container_name: employee-db
+    restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: password
+      MYSQL_ROOT_PASSWORD: rootpassword
       MYSQL_DATABASE: employee_db
-      MYSQL_USER: employee_app
-      MYSQL_PASSWORD: secure_password
-    volumes:
-      - ./database/db_schema.sql:/docker-entrypoint-initdb.d/1.sql
-      - mysql-data:/var/lib/mysql
+      MYSQL_USER: employee_user
+      MYSQL_PASSWORD: employee_password
     ports:
       - "3306:3306"
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro,z
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-      interval: 10s
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
+      start_period: 30s
 
   server:
     build:
-      context: .
-      dockerfile: Dockerfile.server
-    container_name: employee-server
-    depends_on:
-      - db
-    environment:
-      DB_HOST: db
-      DB_PORT: 3306
-      DB_USER: root
-      DB_PASSWORD: password
-      DB_NAME: employee_db
+      context: ./server
     ports:
       - "8000:8000"
-    volumes:
-      - ./:/app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - DB_HOST=db
+      - DB_USER=employee_user
+      - DB_PASSWORD=employee_password
+      - DB_NAME=employee_db
+      - DB_PORT=3306
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 10s
 
   client:
     build:
-      context: .
-      dockerfile: Dockerfile.client
-    container_name: employee-client
+      context: ./client
     depends_on:
-      - server
-    environment:
-      SERVER_HOST: server
-      SERVER_PORT: 8000
-      CSV_FILE_PATH: /app/sample_data.csv
+      server:
+        condition: service_healthy
     volumes:
-      - ./:/app
-
-volumes:
-  mysql-data:
+      # Create a volume that copies the employee data file directly into container with correct permissions
+      - ./employee_data.csv:/app/employee_data.csv:ro,z
+    environment:
+      - SERVER_URL=http://server:8000
+      - CSV_FILE=/app/employee_data.csv
+    user: "1000:1000"  # Run as a non-root user that can access the file

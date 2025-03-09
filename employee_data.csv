@@ -1,4 +1,4 @@
-Employee ID,Name,Email,Department,Designation,Salary,Date of Joining
+employee_id,name,email,department,designation,salary,date_of_joining
 1,Jivin Sanghvi,jayeshsachdeva@rau-shetty.com,Admin,HR Executive,1494496,2023-03-24
 2,Ryan Bala,dhanush10@hotmail.com,Admin,Senior Software Engineer,981164,2017-01-31
 3,Miraan Chacko,ddave@gmail.com,R&D,HR Executive,1289428,2020-10-26

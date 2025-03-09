@@ -1,41 +1,33 @@
-import asyncio
-import logging
-from datetime import datetime
-import sys
-from pathlib import Path
-import uvicorn
-from fastapi import FastAPI, HTTPException, Depends, status
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, EmailStr, validator
-from typing import List, Dict, Any, Optional
-import time
-import aiomysql
-import contextlib
-from contextlib import asynccontextmanager
 import os
-
-# Add parent directory to path to import our modules
-sys.path.append(str(Path(__file__).parent.parent))
-
-from models.employee import Employee
-from utils.decorators import log_execution_time, error_handler
+import time
+import logging
+import asyncio
+import functools
+from typing import List, Optional
+from dataclasses import dataclass
+from datetime import datetime
+import aiomysql
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, EmailStr, validator
 
 # Configure logging
-logging.basicConfig(
-    level=logging.INFO, 
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO,
+                    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("server")
 
-# Get database config from environment variables
-DB_HOST = os.environ.get('DB_HOST', 'localhost')
-DB_PORT = int(os.environ.get('DB_PORT', 3306))
-DB_USER = os.environ.get('DB_USER', 'root')
-DB_PASSWORD = os.environ.get('DB_PASSWORD', 'password')
-DB_NAME = os.environ.get('DB_NAME', 'employee_db')
+# Employee data class
+@dataclass
+class Employee:
+    employee_id: str
+    name: str
+    email: str
+    department: str
+    designation: str
+    salary: float
+    date_of_joining: datetime
 
-# Pydantic model for request validation
-class EmployeeCreate(BaseModel):
+# Pydantic model for validation
+class EmployeeModel(BaseModel):
     employee_id: str
     name: str
     email: EmailStr
@@ -43,227 +35,221 @@ class EmployeeCreate(BaseModel):
     designation: str
     salary: float
     date_of_joining: str
+
+    @validator('employee_id')
+    def employee_id_must_be_valid(cls, v):
+        # More flexible validator: accept any non-empty string
+        # Can be numeric (from CSV) or prefixed with EMP (from direct API calls)
+        if not v or not str(v).strip():
+            raise ValueError('employee_id must not be empty')
+        return str(v).strip()  # Convert to string and clean whitespace
+    
+    @validator('salary')
+    def salary_must_be_positive(cls, v):
+        if v <= 0:
+            raise ValueError('salary must be positive')
+        return v
     
     @validator('date_of_joining')
-    def validate_date(cls, v):
+    def date_of_joining_must_be_valid(cls, v):
         try:
-            return datetime.fromisoformat(v)
-        except (ValueError, TypeError):
-            raise ValueError("Invalid date format, expected ISO format")
+            datetime.strptime(v, '%Y-%m-%d')
+            return v
+        except ValueError:
+            raise ValueError('date_of_joining must be in YYYY-MM-DD format')
 
-# Database connection pool
-pool = None
+# Function decorators
+def log_execution_time(func):
+    @functools.wraps(func)
+    async def wrapper(*args, **kwargs):
+        start_time = time.time()
+        result = await func(*args, **kwargs)
+        end_time = time.time()
+        logger.info(f"{func.__name__} executed in {end_time - start_time:.4f} seconds")
+        return result
+    return wrapper
 
-async def initialize_db():
-    """Initialize the database connection pool."""
-    global pool
-    try:
-        pool = await aiomysql.create_pool(
-            host=DB_HOST,
-            port=DB_PORT,
-            user=DB_USER,
-            password=DB_PASSWORD,
-            db=DB_NAME,
-            autocommit=False,
-            minsize=5,
-            maxsize=20
-        )
-        logger.info(f"Database connection pool initialized - Connected to {DB_HOST}:{DB_PORT}")
-        
-        # Create tables if they don't exist
-        await create_tables()
-        
-    except Exception as e:
-        logger.error(f"Failed to initialize database: {str(e)}")
-        raise
+def validate_input(func):
+    @functools.wraps(func)
+    async def wrapper(employee: EmployeeModel):
+        logger.info(f"Validating employee: {employee.employee_id}")
+        # Validation is handled by Pydantic
+        return await func(employee)
+    return wrapper
 
-async def create_tables():
-    """Create database tables if they don't exist."""
-    async with get_db_connection() as conn:
-        async with conn.cursor() as cursor:
-            await cursor.execute("""
-                CREATE TABLE IF NOT EXISTS employees (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    employee_id VARCHAR(50) UNIQUE NOT NULL,
-                    name VARCHAR(100) NOT NULL,
-                    email VARCHAR(100) UNIQUE NOT NULL,
-                    department VARCHAR(50) NOT NULL,
-                    designation VARCHAR(50) NOT NULL,
-                    salary DECIMAL(10, 2) NOT NULL,
-                    date_of_joining DATE NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-                )
-            """)
-            await conn.commit()
-            logger.info("Database tables initialized")
+def handle_errors(func):
+    @functools.wraps(func)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await func(*args, **kwargs)
+        except Exception as e:
+            logger.error(f"Error in {func.__name__}: {str(e)}")
+            raise HTTPException(status_code=500, detail=str(e))
+    return wrapper
 
-@asynccontextmanager
-async def get_db_connection():
-    """Get a connection from the connection pool."""
-    global pool
-    if pool is None:
-        await initialize_db()
+# Database connection pool with retry logic
+async def create_db_pool(max_retries=10, retry_delay=2):
+    """Create a database connection pool with retry logic"""
+    retries = 0
+    last_exception = None
     
-    conn = await pool.acquire()
-    try:
-        yield conn
-    finally:
-        pool.release(conn)
+    while retries < max_retries:
+        try:
+            logger.info(f"Attempting to connect to database (attempt {retries+1}/{max_retries})...")
+            pool = await aiomysql.create_pool(
+                host=os.getenv("DB_HOST", "db"),
+                port=int(os.getenv("DB_PORT", "3306")),
+                user=os.getenv("DB_USER", "employee_user"),
+                password=os.getenv("DB_PASSWORD", "employee_password"),
+                db=os.getenv("DB_NAME", "employee_db"),
+                autocommit=True
+            )
+            logger.info("Successfully connected to the database")
+            return pool
+        except Exception as e:
+            last_exception = e
+            retries += 1
+            logger.warning(f"Failed to connect to the database: {str(e)}. Retrying in {retry_delay} seconds...")
+            await asyncio.sleep(retry_delay)
+    
+    # If we've exhausted all retries, raise the last exception
+    logger.error(f"Failed to connect to the database after {max_retries} attempts")
+    raise last_exception
 
-# Initialize FastAPI app
-app = FastAPI(title="Employee Record API", version="1.0.0")
+# FastAPI setup
+app = FastAPI(title="Employee Record API")
+db_pool = None
 
 @app.on_event("startup")
 async def startup():
-    """Initialize resources on startup."""
-    await initialize_db()
+    global db_pool
+    db_pool = await create_db_pool()
+    logger.info("Database connection pool created")
 
 @app.on_event("shutdown")
 async def shutdown():
-    """Clean up resources on shutdown."""
-    global pool
-    if pool:
-        pool.close()
-        await pool.wait_closed()
+    global db_pool
+    if db_pool:
+        db_pool.close()
+        await db_pool.wait_closed()
+        logger.info("Database connection pool closed")
 
-def validation_decorator(func):
-    """Decorator to validate employee data."""
-    async def wrapper(employee_data: EmployeeCreate):
-        # Data is already validated by Pydantic
-        # Additional custom validation can be added here
-        logger.info(f"Validating employee record: {employee_data.employee_id}")
-        return await func(employee_data)
-    return wrapper
+# Batch processing support
+employee_batch = []
+batch_size = 50
+batch_lock = asyncio.Lock()
 
-@app.post("/api/employees", status_code=status.HTTP_201_CREATED)
-@validation_decorator
-@log_execution_time
-@error_handler
-async def create_employee(employee_data: EmployeeCreate):
-    """Create a new employee record."""
-    try:
-        # Convert Pydantic model to our dataclass
-        employee = Employee(
-            employee_id=employee_data.employee_id,
-            name=employee_data.name,
-            email=employee_data.email,
-            department=employee_data.department,
-            designation=employee_data.designation,
-            salary=employee_data.salary,
-            date_of_joining=employee_data.date_of_joining
-        )
-        
-        async with get_db_connection() as conn:
-            async with conn.cursor() as cursor:
-                try:
-                    await cursor.execute("""
-                        INSERT INTO employees 
-                        (employee_id, name, email, department, designation, salary, date_of_joining)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    """, (
-                        employee.employee_id,
-                        employee.name,
-                        employee.email,
-                        employee.department,
-                        employee.designation,
-                        employee.salary,
-                        employee.date_of_joining
-                    ))
-                    await conn.commit()
-                    logger.info(f"Employee record created: {employee.employee_id}")
-                    return {"status": "success", "message": "Employee record created", "employee_id": employee.employee_id}
-                except Exception as e:
-                    await conn.rollback()
-                    # Check for duplicate key error
-                    if "Duplicate entry" in str(e):
-                        logger.warning(f"Duplicate employee record: {employee.employee_id}")
-                        raise HTTPException(
-                            status_code=status.HTTP_409_CONFLICT,
-                            detail=f"Employee record already exists: {employee.employee_id}"
-                        )
-                    else:
-                        logger.error(f"Database error: {str(e)}")
-                        raise HTTPException(
-                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                            detail="Database error"
-                        )
+def format_sql_value(value):
+    """Format a value for safe SQL insertion"""
+    if isinstance(value, datetime):
+        return value.strftime('%Y-%m-%d')
+    elif value is None:
+        return None
+    return str(value)
+
+async def process_batch():
+    global employee_batch
+    if not employee_batch:
+        return
     
-    except Exception as e:
-        if isinstance(e, HTTPException):
-            raise
-        logger.error(f"Failed to create employee record: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid employee data: {str(e)}"
-        )
-
-@app.post("/api/employees/bulk", status_code=status.HTTP_201_CREATED)
-@log_execution_time
-@error_handler
-async def create_employees_bulk(employees: List[EmployeeCreate]):
-    """Create multiple employee records in bulk."""
-    if not employees:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No employee records provided"
-        )
+    successful_records = 0
+    failed_records = 0
     
-    async with get_db_connection() as conn:
+    async with db_pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            try:
-                values = []
-                for emp_data in employees:
-                    # Convert to Employee object for validation
-                    employee = Employee(
-                        employee_id=emp_data.employee_id,
-                        name=emp_data.name,
-                        email=emp_data.email,
-                        department=emp_data.department,
-                        designation=emp_data.designation,
-                        salary=emp_data.salary,
-                        date_of_joining=emp_data.date_of_joining
-                    )
-                    values.append((
-                        employee.employee_id,
-                        employee.name,
-                        employee.email,
-                        employee.department,
-                        employee.designation,
-                        employee.salary,
-                        employee.date_of_joining
-                    ))
-                
-                await cursor.executemany("""
-                    INSERT INTO employees 
-                    (employee_id, name, email, department, designation, salary, date_of_joining)
+            # Process each record individually for better error isolation
+            for emp in employee_batch[:]:
+                try:
+                    # Convert datetime to string in YYYY-MM-DD format for MySQL
+                    date_str = format_sql_value(emp.date_of_joining)
+                    
+                    query = """
+                    INSERT INTO employees (employee_id, name, email, department, designation, salary, date_of_joining) 
                     VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                    name=VALUES(name),
-                    email=VALUES(email),
-                    department=VALUES(department),
-                    designation=VALUES(designation),
-                    salary=VALUES(salary),
-                    date_of_joining=VALUES(date_of_joining)
-                """, values)
-                
-                await conn.commit()
-                logger.info(f"Bulk insert completed: {len(employees)} records")
-                return {"status": "success", "message": f"Created {len(employees)} employee records"}
+                    ON DUPLICATE KEY UPDATE 
+                    name=%s, email=%s, department=%s, designation=%s, salary=%s, date_of_joining=%s
+                    """
+                    
+                    values = (
+                        emp.employee_id, emp.name, emp.email, emp.department, emp.designation, emp.salary, date_str,
+                        emp.name, emp.email, emp.department, emp.designation, emp.salary, date_str
+                    )
+                    
+                    # Log the actual values for debugging
+                    logger.info(f"Processing record: {values}")
+                    
+                    await cursor.execute(query, values)
+                    # Explicitly commit after each record for extra safety
+                    # This might be redundant with autocommit=True but ensures the change is saved
+                    await conn.commit()
+                    successful_records += 1
+                except Exception as e:
+                    failed_records += 1
+                    logger.error(f"Error processing record {emp.employee_id}: {str(e)}")
+                    logger.error(f"Problematic record data: {emp.__dict__}")
+                    logger.error(f"SQL query: {query}")
             
-            except Exception as e:
-                await conn.rollback()
-                logger.error(f"Bulk insert failed: {str(e)}")
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Bulk insert failed: {str(e)}"
-                )
+            logger.info(f"Batch result: {successful_records} successful, {failed_records} failed")
+            employee_batch = []
 
-# Health check endpoint
+@app.post("/employee")
+@handle_errors
+@validate_input
+@log_execution_time
+async def add_employee(employee: EmployeeModel):
+    global employee_batch
+    
+    # Standardize employee_id format (prepend EMP if numeric)
+    emp_id = employee.employee_id
+    if emp_id.isdigit():
+        emp_id = f"EMP{emp_id}"
+    
+    emp = Employee(
+        employee_id=emp_id,
+        name=employee.name,
+        email=employee.email,
+        department=employee.department,
+        designation=employee.designation,
+        salary=employee.salary,
+        date_of_joining=datetime.strptime(employee.date_of_joining, '%Y-%m-%d')
+    )
+    
+    async with batch_lock:
+        employee_batch.append(emp)
+        # Process batch immediately instead of waiting for batch_size
+        await process_batch()
+    
+    return {"status": "success", "message": f"Employee {employee.employee_id} added/updated"}
+
+@app.post("/process-batch")
+@handle_errors
+@log_execution_time
+async def trigger_batch_processing():
+    async with batch_lock:
+        try:
+            await process_batch()
+            return {"status": "success", "message": "Batch processing completed"}
+        except Exception as e:
+            logger.error(f"Error in batch processing: {str(e)}")
+            raise HTTPException(status_code=500, detail=f"Batch processing failed: {str(e)}")
+
+@app.get("/")
+async def root():
+    """
+    Root endpoint providing API information.
+    """
+    return {
+        "title": "Employee Record Transmission and Storage System",
+        "description": "API for managing employee records",
+        "endpoints": {
+            "/": "This information",
+            "/health": "Health check endpoint",
+            "/employee": "Add or update an employee record (POST)",
+            "/process-batch": "Process pending employee records (POST)"
+        },
+        "version": "1.0.0"
+    }
+
 @app.get("/health")
 async def health_check():
-    """Health check endpoint."""
     return {"status": "healthy"}
-
-if __name__ == "__main__":
-    uvicorn.run("server:app", host="0.0.0.0", port=8000)
