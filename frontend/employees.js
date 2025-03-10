@@ -14,85 +14,102 @@ document.addEventListener('DOMContentLoaded', function() {
     // Fetch employee data
     async function fetchEmployees() {
         try {
-            const response = await fetch('/api/employees');console.log('Fetching employees from API...');
+            loadingElement.textContent = 'Loading data...';
+            loadingElement.classList.remove('hidden');
+            noRecordsElement.classList.add('hidden');
+            
+            console.log('Fetching employees from API...');
+            const response = await fetch('/api/employees');
+            console.log('API Response Status:', response.status);
             
             if (!response.ok) {
-                throw new Error('Failed to fetch employees');
-            }console.log('API Response Status:', response.status);
+                const errorText = await response.text();
+                console.error('API Error Response:', errorText);
+                throw new Error(`Failed to fetch employees: ${response.status} ${errorText}`);
+            }
             
             const data = await response.json();
-            allEmployees = data.employees;    const errorText = await response.text();
-            onse:', errorText);
-            // Extract departments for filterus} ${errorText}`);
+            console.log('Employees data received:', data);
+            
+            if (!data || !data.employees) {
+                throw new Error('Invalid data format received from API');
+            }
+            
+            allEmployees = data.employees;
+            console.log(`Received ${allEmployees.length} employees`);
+            
+            // Extract departments for filter
             departments = new Set(allEmployees.map(emp => emp.department));
             populateDepartmentFilter();
-            on();
-            renderEmployees(allEmployees); data);
+            
+            renderEmployees(allEmployees);
             loadingElement.classList.add('hidden');
             
-            if (allEmployees.length === 0) {d from API');
+            if (allEmployees.length === 0) {
+                console.log('No employee records found');
                 noRecordsElement.classList.remove('hidden');
             }
         } catch (error) {
             console.error('Error fetching employees:', error);
-            loadingElement.textContent = 'Error loading data. Please try again later.';   
-        }       // Extract departments for filter
-    }        departments = new Set(allEmployees.map(emp => emp.department));
+            loadingElement.textContent = `Error loading data: ${error.message}. Please try again later.`;
+            noRecordsElement.classList.remove('hidden');
+        }
+    }
     
     function populateDepartmentFilter() {
         // Keep the first "All Departments" option
-        departmentFilter.innerHTML = '<option value="">All Departments</option>';    loadingElement.classList.add('hidden');
+        departmentFilter.innerHTML = '<option value="">All Departments</option>';
         
         // Add department options sorted alphabetically
         [...departments].sort().forEach(department => {
-            const option = document.createElement('option');List.remove('hidden');
+            const option = document.createElement('option');
             option.value = department;
             option.textContent = department;
-            departmentFilter.appendChild(option); console.error('Error fetching employees:', error);
-        });       loadingElement.textContent = `Error loading data: ${error.message}. Please try again later.`;
-    }    }
+            departmentFilter.appendChild(option);
+        });
+    }
     
     function renderEmployees(employees) {
         if (employees.length === 0) {
-            noRecordsElement.classList.remove('hidden');s" option
-            employeesBody.innerHTML = '';ilter.innerHTML = '<option value="">All Departments</option>';
+            noRecordsElement.classList.remove('hidden');
+            employeesBody.innerHTML = '';
             return;
-        }// Add department options sorted alphabetically
-        t => {
-        noRecordsElement.classList.add('hidden');    const option = document.createElement('option');
+        }
         
-        employeesBody.innerHTML = employees.map(emp => `on.textContent = department;
-            <tr>tion);
+        noRecordsElement.classList.add('hidden');
+        
+        employeesBody.innerHTML = employees.map(emp => `
+            <tr>
                 <td>${emp.employee_id}</td>
                 <td>${emp.name}</td>
                 <td>${emp.email}</td>
                 <td>${emp.department}</td>
                 <td>${emp.designation}</td>
                 <td>${formatSalary(emp.salary)}</td>
-                <td>${formatDate(emp.date_of_joining)}</td>yeesBody.innerHTML = '';
+                <td>${formatDate(emp.date_of_joining)}</td>
             </tr>
-        `).join('');   }
-    }    
-    add('hidden');
+        `).join('');
+    }
+    
     function formatSalary(salary) {
-        return new Intl.NumberFormat('en-US', {L = employees.map(emp => `
+        return new Intl.NumberFormat('en-US', {
             style: 'currency',
-            currency: 'USD'employee_id}</td>
-        }).format(salary);           <td>${emp.name}</td>
-    }            <td>${emp.email}</td>
-    nt}</td>
-    function formatDate(dateStr) {/td>
-        const date = new Date(dateStr);td>
-        return date.toLocaleDateString('en-US', {Date(emp.date_of_joining)}</td>
+            currency: 'USD'
+        }).format(salary);
+    }
+    
+    function formatDate(dateStr) {
+        const date = new Date(dateStr);
+        return date.toLocaleDateString('en-US', {
             year: 'numeric',
             month: 'short',
             day: 'numeric'
         });
-    }function formatSalary(salary) {
-    rmat('en-US', {
+    }
+    
     function filterEmployees() {
         const searchTerm = searchInput.value.toLowerCase();
-        const selectedDepartment = departmentFilter.value;}).format(salary);
+        const selectedDepartment = departmentFilter.value;
         
         const filtered = allEmployees.filter(emp => {
             const matchesSearch = 
@@ -100,34 +117,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 emp.name.toLowerCase().includes(searchTerm) ||
                 emp.email.toLowerCase().includes(searchTerm) ||
                 emp.department.toLowerCase().includes(searchTerm) ||
-                emp.designation.toLowerCase().includes(searchTerm); 'numeric'
+                emp.designation.toLowerCase().includes(searchTerm);
                 
             const matchesDepartment = selectedDepartment === '' || emp.department === selectedDepartment;
             
-            return matchesSearch && matchesDepartment;n filterEmployees() {
-        });const searchTerm = searchInput.value.toLowerCase();
-         departmentFilter.value;
-        renderEmployees(filtered);   
-    }    const filtered = allEmployees.filter(emp => {
-    hesSearch = 
-    // Event listenerschTerm) ||
-    searchInput.addEventListener('input', filterEmployees);
-    departmentFilter.addEventListener('change', filterEmployees);            emp.email.toLowerCase().includes(searchTerm) ||
-    department.toLowerCase().includes(searchTerm) ||
-    // Add refresh button handleresignation.toLowerCase().includes(searchTerm);
-    if (refreshButton) {             
-        refreshButton.addEventListener('click', function() {            const matchesDepartment = selectedDepartment === '' || emp.department === selectedDepartment;
-
-
-
-
-
-
-
-
-
-
-});    fetchEmployees();    // Initial fetch        }        });            fetchEmployees();            noRecordsElement.classList.add('hidden');            loadingElement.classList.remove('hidden');            
             return matchesSearch && matchesDepartment;
         });
         
@@ -137,6 +130,15 @@ document.addEventListener('DOMContentLoaded', function() {
     // Event listeners
     searchInput.addEventListener('input', filterEmployees);
     departmentFilter.addEventListener('change', filterEmployees);
+    
+    // Add refresh button handler
+    if (refreshButton) {
+        refreshButton.addEventListener('click', function() {
+            loadingElement.classList.remove('hidden');
+            noRecordsElement.classList.add('hidden');
+            fetchEmployees();
+        });
+    }
     
     // Initial fetch
     console.log('Initializing employees page...');

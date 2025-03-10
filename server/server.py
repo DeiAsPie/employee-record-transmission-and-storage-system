@@ -362,7 +362,20 @@ async def get_employees():
     try:
         async with db_pool.acquire() as conn:
             async with conn.cursor(aiomysql.DictCursor) as cursor:
-                # First check if the employees table has records
+                # First check if employees table exists
+                await cursor.execute("""
+                    SELECT COUNT(*) as table_exists 
+                    FROM information_schema.tables 
+                    WHERE table_schema = %s 
+                    AND table_name = 'employees'
+                """, (os.getenv("DB_NAME", "employee_db"),))
+                
+                table_check = await cursor.fetchone()
+                if not table_check or table_check['table_exists'] == 0:
+                    logger.warning("Employees table doesn't exist yet")
+                    return {"employees": []}
+                
+                # Now check if the table has records
                 await cursor.execute("SELECT COUNT(*) as count FROM employees")
                 count_result = await cursor.fetchone()
                 record_count = count_result['count']
@@ -373,18 +386,25 @@ async def get_employees():
                     return {"employees": []}
                 
                 # Fetch all employees
+                logger.info("Executing query to fetch all employees")
                 await cursor.execute("SELECT * FROM employees ORDER BY date_of_joining DESC")
                 employees = await cursor.fetchall()
                 
-                # Convert date objects to string for JSON serialization
+                # Convert objects to serializable format
+                serializable_employees = []
                 for emp in employees:
-                    if isinstance(emp['date_of_joining'], datetime):
-                        emp['date_of_joining'] = emp['date_of_joining'].isoformat()
+                    serializable_emp = dict(emp)
+                    # Convert date objects to string for JSON serialization
+                    if isinstance(serializable_emp['date_of_joining'], datetime):
+                        serializable_emp['date_of_joining'] = serializable_emp['date_of_joining'].isoformat()
+                    serializable_employees.append(serializable_emp)
                 
-                logger.info(f"Successfully fetched {len(employees)} employees")
-                return {"employees": employees}
+                logger.info(f"Successfully fetched {len(serializable_employees)} employees")
+                return {"employees": serializable_employees}
     except Exception as e:
         logger.error(f"Error fetching employees: {str(e)}")
+        import traceback
+        logger.error(f"Traceback: {traceback.format_exc()}")
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
 @app.get("/employees")
