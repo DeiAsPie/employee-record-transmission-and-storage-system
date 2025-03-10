@@ -5,13 +5,25 @@ This project implements a client-server application that processes employee reco
 ## Features
 
 - Client reads CSV file and sends records to the server
-- Server validates incoming data and stores it in MySQL
+- Server validates incoming data and stores them in MySQL
 - Uses function decorators for logging, validation, and error handling
 - Implements data classes for structured data representation
 - Utilizes async programming for better performance
 - Bulk inserts for optimized database operations
 - Error handling and retries for fault tolerance
 - Containerized with Docker for easy deployment
+
+## Demo
+
+![Employee Management System Demo](demo.mp4)
+
+
+Click the image above to watch a demonstration of the Employee Record Transmission and Storage System in action. The demo shows how to:
+
+1. Upload employee records using the CSV uploader
+2. View and search employee records in the database
+3. Filter employees by department
+4. Handle error cases and validation
 
 ## Prerequisites
 
