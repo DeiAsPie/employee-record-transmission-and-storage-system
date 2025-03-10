@@ -7,8 +7,12 @@ from typing import List, Optional
 from dataclasses import dataclass
 from datetime import datetime
 import aiomysql
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, APIRouter
 from pydantic import BaseModel, EmailStr, validator
+import csv
+import tempfile
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 # Configure logging
 logging.basicConfig(level=logging.INFO,
@@ -120,6 +124,19 @@ async def create_db_pool(max_retries=10, retry_delay=2):
 app = FastAPI(title="Employee Record API")
 db_pool = None
 
+# Create an APIRouter for all API endpoints
+api_router = APIRouter(prefix="/api")
+
+# Mount static files for frontend
+frontend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "frontend"))
+if os.path.exists(frontend_dir):
+    app.mount("/static", StaticFiles(directory=frontend_dir), name="static")
+else:
+    # Create the directory if it doesn't exist
+    os.makedirs(frontend_dir, exist_ok=True)
+    logger.warning(f"Created empty frontend directory at {frontend_dir}")
+    app.mount("/static", StaticFiles(directory=frontend_dir), name="static")
+
 @app.on_event("startup")
 async def startup():
     global db_pool
@@ -192,7 +209,7 @@ async def process_batch():
             logger.info(f"Batch result: {successful_records} successful, {failed_records} failed")
             employee_batch = []
 
-@app.post("/employee")
+@api_router.post("/employee")
 @handle_errors
 @validate_input
 @log_execution_time
@@ -221,7 +238,7 @@ async def add_employee(employee: EmployeeModel):
     
     return {"status": "success", "message": f"Employee {employee.employee_id} added/updated"}
 
-@app.post("/process-batch")
+@api_router.post("/process-batch")
 @handle_errors
 @log_execution_time
 async def trigger_batch_processing():
@@ -233,22 +250,154 @@ async def trigger_batch_processing():
             logger.error(f"Error in batch processing: {str(e)}")
             raise HTTPException(status_code=500, detail=f"Batch processing failed: {str(e)}")
 
+@api_router.get("/health")
+async def health_check():
+    return {"status": "healthy"}
+
+# Root route to serve the frontend index page
 @app.get("/")
-async def root():
+async def frontend_index():
+    """Serve the frontend index page"""
+    index_path = os.path.join(frontend_dir, "index.html")
+    if os.path.exists(index_path):
+        return FileResponse(index_path)
+    else:
+        raise HTTPException(status_code=404, detail="Frontend not available")
+
+@api_router.post("/upload-csv")
+@handle_errors
+@log_execution_time
+async def upload_csv(file: UploadFile = File(...)):
     """
-    Root endpoint providing API information.
+    Upload and process a CSV file with employee records
     """
-    return {
-        "title": "Employee Record Transmission and Storage System",
-        "description": "API for managing employee records",
-        "endpoints": {
-            "/": "This information",
-            "/health": "Health check endpoint",
-            "/employee": "Add or update an employee record (POST)",
-            "/process-batch": "Process pending employee records (POST)"
-        },
-        "version": "1.0.0"
-    }
+    if not file.filename.endswith('.csv'):
+        raise HTTPException(status_code=400, detail="Only CSV files are allowed")
+    
+    logger.info(f"Received CSV upload: {file.filename}")
+    
+    # Create a temporary file to store the uploaded content
+    with tempfile.NamedTemporaryFile(delete=False, suffix='.csv') as temp_file:
+        content = await file.read()
+        temp_file.write(content)
+        temp_path = temp_file.name
+    
+    try:
+        # Process the CSV file
+        with open(temp_path, 'r', encoding='utf-8') as csv_file:
+            csv_reader = csv.DictReader(csv_file)
+            
+            total_records = 0
+            processed_records = 0
+            failed_records = 0
+            
+            for row in csv_reader:
+                total_records += 1
+                
+                try:
+                    # Convert the CSV row to an EmployeeModel
+                    employee = EmployeeModel(
+                        employee_id=row['employee_id'],
+                        name=row['name'],
+                        email=row['email'],
+                        department=row['department'],
+                        designation=row['designation'],
+                        salary=float(row['salary']),
+                        date_of_joining=row['date_of_joining']
+                    )
+                    
+                    # Add the employee using the existing endpoint logic
+                    emp_id = employee.employee_id
+                    if emp_id.isdigit():
+                        emp_id = f"EMP{emp_id}"
+                    
+                    emp = Employee(
+                        employee_id=emp_id,
+                        name=employee.name,
+                        email=employee.email,
+                        department=employee.department,
+                        designation=employee.designation,
+                        salary=employee.salary,
+                        date_of_joining=datetime.strptime(employee.date_of_joining, '%Y-%m-%d')
+                    )
+                    
+                    async with batch_lock:
+                        employee_batch.append(emp)
+                    
+                    processed_records += 1
+                    
+                except Exception as e:
+                    failed_records += 1
+                    logger.error(f"Error processing row {total_records}: {str(e)}")
+                    logger.error(f"Problematic row: {row}")
+            
+            # Process the batch after all records are loaded
+            if employee_batch:
+                async with batch_lock:
+                    await process_batch()
+            
+            return {
+                "status": "success",
+                "message": f"CSV processed: {processed_records} records added, {failed_records} failed",
+                "total": total_records,
+                "successful": processed_records,
+                "failed": failed_records
+            }
+    
+    except Exception as e:
+        logger.error(f"Error processing CSV: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error processing CSV: {str(e)}")
+    
+    finally:
+        # Clean up the temporary file
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+@api_router.get("/employees")
+@handle_errors
+@log_execution_time
+async def get_employees():
+    """Get all employees from the database"""
+    logger.info("Fetching employees from database")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cursor:
+                # First check if the employees table has records
+                await cursor.execute("SELECT COUNT(*) as count FROM employees")
+                count_result = await cursor.fetchone()
+                record_count = count_result['count']
+                logger.info(f"Found {record_count} employee records in the database")
+                
+                if record_count == 0:
+                    logger.warning("No employees found in the database")
+                    return {"employees": []}
+                
+                # Fetch all employees
+                await cursor.execute("SELECT * FROM employees ORDER BY date_of_joining DESC")
+                employees = await cursor.fetchall()
+                
+                # Convert date objects to string for JSON serialization
+                for emp in employees:
+                    if isinstance(emp['date_of_joining'], datetime):
+                        emp['date_of_joining'] = emp['date_of_joining'].isoformat()
+                
+                logger.info(f"Successfully fetched {len(employees)} employees")
+                return {"employees": employees}
+    except Exception as e:
+        logger.error(f"Error fetching employees: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+
+@app.get("/employees")
+async def employees_page():
+    """Serve the employees page"""
+    employees_path = os.path.join(frontend_dir, "employees.html")
+    if os.path.exists(employees_path):
+        return FileResponse(employees_path)
+    else:
+        raise HTTPException(status_code=404, detail="Employees page not available")
+
+# Include the router in the main app
+app.include_router(api_router)
 
 @app.get("/health")
 async def health_check():

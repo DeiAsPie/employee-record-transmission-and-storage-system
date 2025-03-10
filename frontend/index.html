@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Employee Records CSV Upload</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Employee Records Management System</h1>
+            <nav>
+                <a href="/" class="active">Upload CSV</a>
+                <a href="/employees">View Employees</a>
+            </nav>
+        </header>
+        <main>
+            <section class="upload-section">
+                <h2>Upload Employee CSV</h2>
+                <p>Select a CSV file containing employee records to upload to the system.</p>
+                <div class="note-box info">
+                    <p><strong>Note:</strong> To see employee records in the "View Employees" page, you need to upload at least one CSV file with employee data.</p>
+                </div>
+                <form id="upload-form" enctype="multipart/form-data">
+                    <div class="file-input">
+                        <input type="file" id="csv-file" name="file" accept=".csv" required>
+                        <label for="csv-file">Choose CSV file</label>
+                    </div>
+                    <div class="actions">
+                        <button type="submit" id="upload-button">Upload CSV</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="status-section">
+                <div id="status-message" class="hidden"></div>
+                <div id="progress-container" class="hidden">
+                    <p>Processing... Please wait.</p>
+                    <div class="progress-bar">
+                        <div class="progress-fill"></div>
+                    </div>
+                </div>
+                <div id="result-container" class="hidden">
+                    <h3>Upload Results</h3>
+                    <div id="result-stats"></div>
+                    <div id="result-details"></div>
+                </div>
+            </section>
+        </main>
+        <footer>
+            <p>Employee Record Transmission and Storage System</p>
+        </footer>
+    </div>
+    <script src="/static/script.js"></script>
+</body>
+</html>

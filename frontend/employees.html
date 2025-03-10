@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Employee Records</title>
+    <link rel="stylesheet" href="/static/styles.css">
+    <link rel="stylesheet" href="/static/employees.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Employee Records Management System</h1>
+            <nav>
+                <a href="/">Upload CSV</a>
+                <a href="/employees" class="active">View Employees</a>
+            </nav>
+        </header>
+        <main>
+            <section class="employee-list-section">
+                <h2>Employee Records</h2>
+                <div class="search-filter">
+                    <input type="text" id="search-input" placeholder="Search employees...">
+                    <select id="department-filter">
+                        <option value="">All Departments</option>
+                    </select>
+                </div>
+                <div class="table-container">
+                    <table id="employees-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Department</th>
+                                <th>Designation</th>
+                                <th>Salary</th>
+                                <th>Joining Date</th>
+                            </tr>
+                        </thead>
+                        <tbody id="employees-body">
+                            <!-- Employee data will be injected here -->
+                        </tbody>
+                    </table>
+                </div>
+                <div id="loading" class="loading">Loading data...</div>
+                <div id="no-records" class="hidden">
+                    <p>No records found.</p>
+                    <p>Please make sure you've uploaded employee records using the CSV uploader on the main page.</p>
+                    <button id="refresh-button" class="secondary-button">Refresh Data</button>
+                </div>
+            </section>
+        </main>
+        <footer>
+            <p>Employee Record Transmission and Storage System</p>
+        </footer>
+    </div>
+    <script src="/static/employees.js"></script>
+</body>
+</html>
