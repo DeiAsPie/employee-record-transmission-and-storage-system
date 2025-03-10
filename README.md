@@ -14,11 +14,9 @@ This project implements a client-server application that processes employee reco
 - Containerized with Docker for easy deployment
 
 ## Demo
+![Employee Management System Demo](demo.gif)
 
-![Employee Management System Demo](demo.mp4)
-
-
-Click the image above to watch a demonstration of the Employee Record Transmission and Storage System in action. The demo shows how to:
+The demo shows how to:
 
 1. Upload employee records using the CSV uploader
 2. View and search employee records in the database
