@@ -1,16 +1,15 @@
-# Employee Record Transmission and Storage System
+# Employee Record Management System
 
-This project implements a client-server application that processes employee records from a CSV file and stores them in a MySQL database using advanced Python techniques.
+This project implements a web-based application that processes employee records from CSV files and stores them in a MySQL database, using FastAPI backend and a responsive frontend.
 
 ## Features
 
-- Client reads CSV file and sends records to the server
-- Server validates incoming data and stores them in MySQL
-- Uses function decorators for logging, validation, and error handling
-- Implements data classes for structured data representation
-- Utilizes async programming for better performance
-- Bulk inserts for optimized database operations
-- Error handling and retries for fault tolerance
+- Web interface for CSV upload and employee data management
+- FastAPI backend with proper validation and error handling
+- Real-time employee data viewing with search and filtering capabilities
+- Responsive design that works on various devices
+- Secure data storage in MySQL database
+- Error handling and data validation on both frontend and backend
 - Containerized with Docker for easy deployment
 
 ## Demo
@@ -37,27 +36,29 @@ docker-compose up
 
 This will:
 1. Start a MySQL database container
-2. Build and start the server container
-3. Build and start the client container that reads CSV and sends data
+2. Build and start the server container that serves both the API and frontend
+
+Once running, access the application at: http://localhost:8000
 
 ## System Components
 
-- **Client**: Reads employee records from CSV, sends them to the server
-- **Server**: REST API that validates and stores employee records
+- **Frontend**: HTML/CSS/JS web interface for CSV uploads and data viewing
+- **Backend API**: FastAPI application that validates and processes data
 - **Database**: MySQL database for storing employee records
 
 ## Project Structure
 
 ```
 .
-├── client/               # Client application
-│   ├── client.py         # Client code
-│   ├── Dockerfile        # Client container definition
-│   └── requirements.txt  # Client dependencies
-├── server/               # Server application
-│   ├── server.py         # Server code
-│   ├── Dockerfile        # Server container definition
-│   └── requirements.txt  # Server dependencies
+├── frontend/             # Frontend application
+│   ├── index.html        # Main HTML file
+│   ├── styles.css        # CSS styles
+│   ├── scripts.js        # JavaScript code
+│   └── Dockerfile        # Frontend container definition
+├── backend/              # Backend application
+│   ├── main.py           # FastAPI application code
+│   ├── Dockerfile        # Backend container definition
+│   └── requirements.txt  # Backend dependencies
 ├── db/                   # Database scripts
 │   └── init.sql          # Database initialization
 ├── sample_data.csv       # Sample employee records
