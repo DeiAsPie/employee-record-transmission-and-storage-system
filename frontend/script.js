@@ -1,4 +1,4 @@
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     const uploadForm = document.getElementById('upload-form');
     const fileInput = document.getElementById('csv-file');
     const uploadButton = document.getElementById('upload-button');
@@ -9,10 +9,10 @@ document.addEventListener('DOMContentLoaded', function() {
     const resultDetails = document.getElementById('result-details');
 
     // Update file input label with filename
-    fileInput.addEventListener('change', function() {
+    fileInput.addEventListener('change', function () {
         const fileName = this.files[0]?.name;
         const fileInputLabel = this.nextElementSibling;
-        
+
         if (fileName) {
             fileInputLabel.textContent = fileName;
         } else {
@@ -20,7 +20,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 
-    uploadForm.addEventListener('submit', async function(e) {
+    uploadForm.addEventListener('submit', async function (e) {
         e.preventDefault();
 
         if (!fileInput.files.length) {
@@ -56,7 +56,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             const data = await response.json();
             showStatus('Upload successful!', 'success');
-            
+
             hideProgress();
             showResults(data);
 
@@ -84,7 +84,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function showResults(data) {
         resultContainer.classList.remove('hidden');
-        
+
         resultStats.innerHTML = `
             <p><strong>Total records:</strong> ${data.total}</p>
             <p><strong>Successfully processed:</strong> ${data.successful}</p>
