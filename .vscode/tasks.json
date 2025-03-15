@@ -1,3 +1,24 @@
+/**
+ * VS Code Tasks Configuration for Employee Record Transmission and Storage System
+ * 
+ * This configuration file defines tasks that can be executed within VS Code to manage
+ * the application's Docker environment and related services. Access these tasks via
+ * the Terminal > Run Task menu in VS Code.
+ * 
+ * Available Tasks:
+ * - Start Application: Launches all application containers in detached mode
+ * - Stop Application: Stops and removes all running containers
+ * - Rebuild and Start Application: Rebuilds container images and starts the application
+ * - View Container Logs: Displays streaming logs from all containers
+ * - Open Application in Browser: Opens the application in the default system browser
+ * - Run Complete Application: Composite task that starts the application and opens it in browser
+ * 
+ * The application is configured to run on http://localhost:8000
+ * 
+ * Requirements:
+ * - Docker and Docker Compose must be installed and properly configured on the system
+ * - Browser access is handled cross-platform (xdg-open for Linux, open for macOS, start for Windows)
+ */
 {
     "version": "2.0.0",
     "tasks": [
